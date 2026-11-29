@@ -3,7 +3,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Domain.Templates;
 
-// Формирует промпт для постов в соцсети с поддержкой хештегов и эмодзи
+// Шаблон генерации поста для социальных сетей
 public sealed class SocialPostTemplate : ContentTemplate
 {
     public override string DisplayName => "Пост для соцсетей";

@@ -3,7 +3,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Domain.Templates;
 
-// Реализует генерацию статьи для блога с поддержкой SEO-ключей и разделов
+// Шаблон генерации статьи с поддержкой ключевых слов и разделов
 public sealed class ArticleTemplate : ContentTemplate
 {
     public override string DisplayName => "Статья в блог";
@@ -27,7 +27,7 @@ public sealed class ArticleTemplate : ContentTemplate
         return OperationResult<bool>.Success(true);
     }
 
-    // Сборка промпта с форматированием структуры статьи
+    // Сборка промпта со структурой статьи
     public override OperationResult<PromptPackage> BuildPrompt()
     {
         var validation = Validate();

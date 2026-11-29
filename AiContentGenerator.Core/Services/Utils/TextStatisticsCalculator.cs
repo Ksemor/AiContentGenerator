@@ -2,7 +2,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Services.Utils;
 
-// Статический класс-утилита для вычисления метрик текста в реальном времени
+// Калькулятор текстовых метрик
 public static class TextStatisticsCalculator
 {
     public static TextStatistics Calculate(string? text)

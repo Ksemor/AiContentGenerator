@@ -3,7 +3,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Domain.Templates;
 
-// Формирует структуру официального или делового письма с адресатом и CTA
+// Шаблон составления делового письма
 public sealed class EmailTemplate : ContentTemplate
 {
     public override string DisplayName => "Деловое письмо";

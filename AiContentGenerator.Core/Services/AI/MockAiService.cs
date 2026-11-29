@@ -3,6 +3,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Services.AI;
 
+// Тестовая заглушка ИИ-сервиса без сетевых запросов
 public sealed class MockAiService : IAiService
 {
     public event Action<string>? StatusChanged;
@@ -16,6 +17,7 @@ public sealed class MockAiService : IAiService
         try
         {
     
+            // Имитация задержки подключения и генерации ответа
             StatusChanged?.Invoke("Тестовый режим: эмуляция подключения к модели...");
             await Task.Delay(400, cancellationToken);
 

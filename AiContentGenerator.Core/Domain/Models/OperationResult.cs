@@ -1,6 +1,6 @@
 namespace AiContentGenerator.Core.Domain.Models;
 
-// Паттерн Result (OperationResult)
+// Обертка результата выполнения операции
 public class OperationResult<T>
 {
     public bool IsSuccess { get; set; }
@@ -16,7 +16,7 @@ public class OperationResult<T>
         Data = data;
     }
 
-    // Фабричные методы для удобного возврата успеха или ошибки
+    // Фабричные методы создания результата
     public static OperationResult<T> Success(T data) => new(true, string.Empty, data);
     public static OperationResult<T> Failure(string errorMessage) => new(false, errorMessage, default);
 }

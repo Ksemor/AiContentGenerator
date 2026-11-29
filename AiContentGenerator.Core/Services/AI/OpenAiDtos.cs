@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace AiContentGenerator.Core.Services.AI;
 
+// DTO-модели запроса и ответа OpenAI API
 internal sealed class OpenAiChatRequest
 {
     [JsonPropertyName("model")]

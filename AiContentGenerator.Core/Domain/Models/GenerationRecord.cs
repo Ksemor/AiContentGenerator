@@ -1,5 +1,6 @@
 namespace AiContentGenerator.Core.Domain.Models;
 
+// Запись истории генерации контента
 public sealed class GenerationRecord
 {
     public Guid Id { get; set; } = Guid.NewGuid();
