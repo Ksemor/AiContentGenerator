@@ -5,7 +5,7 @@ namespace AiContentGenerator.Core.Services.Storage;
 // Контракт локального хранилища истории генераций
 public interface IHistoryStorage
 {
-    // Паттерн Издатель-Подписчик
+    // Уведомление о добавлении новой записи
     event Action<GenerationRecord>? RecordAdded;
 
     Task<OperationResult<List<GenerationRecord>>> LoadAsync();
@@ -14,7 +14,7 @@ public interface IHistoryStorage
 
     Task<OperationResult<bool>> AppendAsync(GenerationRecord record);
 
-    // Делегат-предикат Func
+    // Фильтрация записей по заданному условию
     OperationResult<List<GenerationRecord>> Filter(
         List<GenerationRecord> records,
         Func<GenerationRecord, bool> predicate);

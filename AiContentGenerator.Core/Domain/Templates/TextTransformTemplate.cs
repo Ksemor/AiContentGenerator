@@ -3,7 +3,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Domain.Templates;
 
-// Шаблон рерайта и обработки готового текста (суммаризация, корректура, рерайт)
+// Шаблон рерайта и обработки готового текста
 public sealed class TextTransformTemplate : ContentTemplate
 {
     public override string DisplayName => "Рерайт / Обработка текста";
@@ -12,6 +12,7 @@ public sealed class TextTransformTemplate : ContentTemplate
 
     public override OperationResult<bool> Validate()
     {
+        // Автозаполнение темы для режима обработки готового текста
         if (string.IsNullOrWhiteSpace(Topic))
         {
             Topic = "Обработка текста";

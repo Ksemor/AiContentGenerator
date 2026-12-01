@@ -2,7 +2,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Services.Storage;
 
-// Контракт для сохранения и загрузки конфигурации подключения к API
+// Контракт локального хранилища настроек
 public interface ISettingsStorage
 {
     Task<OperationResult<AppSettings>> LoadAsync();

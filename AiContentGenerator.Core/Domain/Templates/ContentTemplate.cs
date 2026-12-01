@@ -3,7 +3,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Domain.Templates;
 
-// Задает общий каркас для всех типов контента и инкапсулирует общие поля
+// Базовый шаблон генерации с инкапсуляцией общих параметров
 public abstract class ContentTemplate
 {
     private double _temperature = 0.7;
@@ -14,12 +14,14 @@ public abstract class ContentTemplate
     public ContentLength Length { get; set; } = ContentLength.Medium;
     public string Language { get; set; } = "Русский";
     
+    // Ограничение температуры в допустимом диапазоне [0.0, 1.0]
     public double Temperature
     {
         get => _temperature;
         set => _temperature = Math.Clamp(value, 0.0, 1.0);
     }
 
+    // Валидация обязательных параметров перед генерацией
     public virtual OperationResult<bool> Validate()
     {
         if (string.IsNullOrWhiteSpace(Topic))
@@ -35,6 +37,7 @@ public abstract class ContentTemplate
         return OperationResult<bool>.Success(true);
     }
 
+    // Полиморфная сборка промпта в классах-наследниках
     public abstract OperationResult<PromptPackage> BuildPrompt();
 
     protected static string GetToneInstruction(ToneOfVoice tone) => tone switch

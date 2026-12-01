@@ -1,5 +1,6 @@
 namespace AiContentGenerator.Core.Domain.Models;
 
+// Пакет системного и пользовательского промптов
 public sealed class PromptPackage
 {
     public string SystemPrompt { get; }

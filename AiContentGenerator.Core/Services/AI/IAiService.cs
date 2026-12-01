@@ -5,10 +5,10 @@ namespace AiContentGenerator.Core.Services.AI;
 // Контракт сервиса взаимодействия с ИИ
 public interface IAiService
 {
-    // Паттерн Издатель-Подписчик
+    // Уведомление об изменении этапа генерации
     event Action<string>? StatusChanged;
 
-    // Асинхронная генерация контента с поддержкой отмены через CancellationToken
+    // Асинхронная генерация текста с поддержкой отмены
     Task<OperationResult<string>> GenerateTextAsync(
         PromptPackage prompt,
         double temperature,

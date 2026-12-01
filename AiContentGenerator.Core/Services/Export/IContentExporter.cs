@@ -2,7 +2,7 @@ using AiContentGenerator.Core.Domain.Models;
 
 namespace AiContentGenerator.Core.Services.Export;
 
-// Семейство взаимозаменяемых алгоритмов экспорта
+// Стратегия экспорта сгенерированного контента
 public interface IContentExporter
 {
     string Extension { get; }

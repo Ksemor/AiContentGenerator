@@ -1,5 +1,6 @@
 namespace AiContentGenerator.Core.Domain.Models;
 
+// Настройки подключения к серверу ИИ
 public class AppSettings
 {
     public string ApiKey { get; set; } = string.Empty;

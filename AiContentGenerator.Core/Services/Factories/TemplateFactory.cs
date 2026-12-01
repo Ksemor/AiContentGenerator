@@ -4,7 +4,7 @@ using AiContentGenerator.Core.Domain.Templates;
 
 namespace AiContentGenerator.Core.Services.Factories;
 
-// Паттерн Фабричный метод
+// Фабрика создания шаблонов контента
 public static class TemplateFactory
 {
     public static OperationResult<ContentTemplate> Create(TemplateType type) => type switch
