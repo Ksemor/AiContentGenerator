@@ -8,11 +8,25 @@ public abstract class ContentTemplate
 {
     private double _temperature = 0.7;
 
+    // Максимально допустимая длина темы — единый источник правды для Core и UI
+    public const int MaxTopicLength = 300;
+
+    private string _topic = string.Empty;
+
     public abstract string DisplayName { get; }
-    public string Topic { get; set; } = string.Empty;
+
+    // Защитное программирование: тема не может быть длиннее 300 символов
+    public string Topic
+    {
+        get => _topic;
+        set => _topic = value is { Length: > MaxTopicLength }
+            ? value[..MaxTopicLength]
+            : value ?? string.Empty;
+    }
+
     public ToneOfVoice Tone { get; set; } = ToneOfVoice.Official;
     public ContentLength Length { get; set; } = ContentLength.Medium;
-    public string Language { get; set; } = "Русский";
+    public string Language { get; set; } = SupportedLanguages.Default;
     
     // Ограничение температуры в допустимом диапазоне [0.0, 1.0]
     public double Temperature
@@ -32,6 +46,12 @@ public abstract class ContentTemplate
         if (string.IsNullOrWhiteSpace(Language))
         {
             return OperationResult<bool>.Failure("Поле «Язык» не может быть пустым.");
+        }
+
+        if (!SupportedLanguages.All.Contains(Language))
+        {
+            return OperationResult<bool>.Failure(
+                $"Неподдерживаемый язык: «{Language}». Доступны: {string.Join(", ", SupportedLanguages.All)}.");
         }
 
         return OperationResult<bool>.Success(true);
