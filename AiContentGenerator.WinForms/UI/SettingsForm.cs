@@ -5,8 +5,8 @@ using AiContentGenerator.Core.Services.Storage;
 
 namespace AiContentGenerator.WinForms.UI;
 
-// Модальное окно настроек подключения к AI-серверу.
-// Вертска полностью программная, без файлов .Designer.cs и .resx.
+// Модальное окно настроек: подключение к AI-серверу и размер шрифта интерфейса.
+// Вёрстка полностью программная, без файлов .Designer.cs и .resx.
 public sealed class SettingsForm : Form
 {
     private readonly ISettingsStorage _settingsStorage;
@@ -16,6 +16,7 @@ public sealed class SettingsForm : Form
     private TextBox _apiKeyBox = null!;
     private CheckBox _showKeyCheck = null!;
     private CheckBox _mockCheck = null!;
+    private NumericUpDown _fontSizeInput = null!;
     private Button _saveButton = null!;
     private Button _cancelButton = null!;
 
@@ -29,31 +30,38 @@ public sealed class SettingsForm : Form
         LoadSettings(current);
     }
 
-    // Программная сборка всего окна.
+    // Программная сборка окна: оно растягивается, а кнопки держатся внизу.
     private void BuildLayout()
     {
-        Text = "Настройки подключения";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        Text = "Настройки";
+        Font = UiFont.Create();
+        AutoScaleMode = AutoScaleMode.Dpi;
+        FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(520, 250);
+        ClientSize = new Size(620, 500);
+        MinimumSize = new Size(560, 440);
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 4,
-            Padding = new Padding(12)
+            RowCount = 6,
+            Padding = new Padding(14)
         };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // поля ввода
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // кнопки-пресеты
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // чекбокс Mock
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // кнопки внизу
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // поля подключения
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // кнопки-пресеты
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // размер шрифта
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // тестовый режим
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // распорка: держит кнопки внизу
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // кнопки
 
         root.Controls.Add(BuildFieldGrid(), 0, 0);
         root.Controls.Add(BuildPresetsPanel(), 0, 1);
+        root.Controls.Add(BuildFontRow(), 0, 2);
 
         _mockCheck = new CheckBox
         {
@@ -61,8 +69,8 @@ public sealed class SettingsForm : Form
             AutoSize = true,
             Margin = new Padding(3, 10, 3, 3)
         };
-        root.Controls.Add(_mockCheck, 0, 2);
-        root.Controls.Add(BuildButtonsPanel(), 0, 3);
+        root.Controls.Add(_mockCheck, 0, 3);
+        root.Controls.Add(BuildButtonsPanel(), 0, 5);
 
         Controls.Add(root);
 
@@ -86,6 +94,7 @@ public sealed class SettingsForm : Form
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         _baseUrlBox = new TextBox { Dock = DockStyle.Fill };
+        // Название модели вводится полностью вручную.
         _modelBox = new TextBox { Dock = DockStyle.Fill };
         _apiKeyBox = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
 
@@ -122,7 +131,7 @@ public sealed class SettingsForm : Form
         Margin = new Padding(3, 8, 8, 3)
     };
 
-    // Блок кнопок-пресетов: в один клик подставляют адрес, модель и режим.
+    // Блок кнопок-пресетов: в один клик подставляют адрес сервера и сбрасывают тестовый режим.
     private FlowLayoutPanel BuildPresetsPanel()
     {
         var panel = new FlowLayoutPanel
@@ -130,47 +139,35 @@ public sealed class SettingsForm : Form
             Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
+            WrapContents = true,
             Margin = new Padding(3, 10, 3, 3)
         };
 
         panel.Controls.Add(CreatePresetButton(
             "OpenAI",
             "https://api.openai.com/v1/chat/completions",
-            "gpt-4o-mini",
             clearKey: false));
         panel.Controls.Add(CreatePresetButton(
-            "Локальный (llama.cpp)",
-            "http://localhost:8080/v1/chat/completions",
-            "local-model",
-            clearKey: true));
-        panel.Controls.Add(CreatePresetButton(
-            "Локальный (Ollama)",
+            "Локальная",
             "http://localhost:11434/v1/chat/completions",
-            "llama3",
             clearKey: true));
-        panel.Controls.Add(CreatePresetButton(
-            "OpenRouter",
-            "https://openrouter.ai/api/v1/chat/completions",
-            "openai/gpt-4o-mini",
-            clearKey: false));
 
         return panel;
     }
 
-    private Button CreatePresetButton(string title, string baseUrl, string model, bool clearKey)
+    // Пресет подставляет только адрес подключения: модель вводится вручную.
+    private Button CreatePresetButton(string title, string baseUrl, bool clearKey)
     {
         var button = new Button
         {
             Text = title,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 0, 6, 0)
+            Margin = new Padding(0, 0, 6, 6)
         };
         button.Click += (_, _) =>
         {
             _baseUrlBox.Text = baseUrl;
-            _modelBox.Text = model;
             if (clearKey)
             {
                 _apiKeyBox.Clear();
@@ -180,6 +177,54 @@ public sealed class SettingsForm : Form
         return button;
     }
 
+    // Размер шрифта всей программы с живым предпросмотром на этом окне.
+    private TableLayoutPanel BuildFontRow()
+    {
+        var row = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = new Padding(0, 6, 0, 0)
+        };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        _fontSizeInput = new NumericUpDown
+        {
+            Minimum = UiFont.MinSize,
+            Maximum = UiFont.MaxSize,
+            Value = UiFont.Size,
+            Width = 70,
+            Margin = new Padding(3, 4, 8, 3)
+        };
+        // Предпросмотр: шрифт окна меняется сразу, при отмене ничего не сохраняется.
+        // Старый шрифт диспозим: WinForms уже синхронно переключил дочерние контролы на новый.
+        _fontSizeInput.ValueChanged += (_, _) =>
+        {
+            var previous = Font;
+            Font = UiFont.Create((int)_fontSizeInput.Value);
+            previous.Dispose();
+        };
+
+        var hint = new Label
+        {
+            Text = $"Размер шрифта ({UiFont.MinSize}–{UiFont.MaxSize} пт)",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            ForeColor = Color.DimGray,
+            Margin = new Padding(3, 8, 3, 3)
+        };
+
+        row.Controls.Add(CreateLabel("Интерфейс:"), 0, 0);
+        row.Controls.Add(_fontSizeInput, 1, 0);
+        row.Controls.Add(hint, 2, 0);
+        return row;
+    }
+
     private FlowLayoutPanel BuildButtonsPanel()
     {
         var panel = new FlowLayoutPanel
@@ -187,15 +232,18 @@ public sealed class SettingsForm : Form
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.RightToLeft,
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
-            Margin = new Padding(0)
+            Margin = new Padding(0, 10, 0, 0)
         };
 
         _saveButton = new Button
         {
             Text = "Сохранить",
             AutoSize = true,
-            Margin = new Padding(6, 0, 0, 0)
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(100, 32),
+            Margin = new Padding(8, 0, 0, 0)
         };
         _saveButton.Click += OnSaveClick;
 
@@ -203,6 +251,8 @@ public sealed class SettingsForm : Form
         {
             Text = "Отмена",
             AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(100, 32),
             DialogResult = DialogResult.Cancel
         };
 
@@ -214,10 +264,13 @@ public sealed class SettingsForm : Form
 
     private void LoadSettings(AppSettings? current)
     {
-        _baseUrlBox.Text = current?.BaseUrl ?? string.Empty;
-        _modelBox.Text = current?.ModelName ?? string.Empty;
-        _apiKeyBox.Text = current?.ApiKey ?? string.Empty;
-        _mockCheck.Checked = current?.UseMockService ?? false;
+        var settings = current ?? new AppSettings();
+
+        _baseUrlBox.Text = settings.BaseUrl;
+        _modelBox.Text = settings.ModelName;
+        _apiKeyBox.Text = settings.ApiKey;
+        _mockCheck.Checked = settings.UseMockService;
+        _fontSizeInput.Value = UiFont.Size;
     }
 
     // Валидация в UI + сохранение через хранилище. Исключений не бросаем — работаем через OperationResult.
@@ -238,7 +291,7 @@ public sealed class SettingsForm : Form
 
             if (string.IsNullOrWhiteSpace(modelName))
             {
-                ShowValidationError("Укажите название модели.");
+                ShowValidationError("Введите название модели.");
                 return;
             }
         }
@@ -265,6 +318,9 @@ public sealed class SettingsForm : Form
                 MessageBoxIcon.Error);
             return;
         }
+
+        // Размер шрифта запоминается только вместе с успешно сохраненными настройками.
+        UiFont.Apply((int)_fontSizeInput.Value);
 
         ResultSettings = settings;
         DialogResult = DialogResult.OK;

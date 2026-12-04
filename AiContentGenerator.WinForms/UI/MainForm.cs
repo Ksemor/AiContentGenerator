@@ -12,7 +12,7 @@ using AiContentGenerator.Core.Services.Utils;
 
 namespace AiContentGenerator.WinForms.UI;
 
-// Главное окно приложения. Вертска полностью программная, без .Designer.cs и .resx.
+// Главное окно приложения. Вёрстка полностью программная, без .Designer.cs и .resx.
 // Слой UI не содержит HTTP-запросов и сборки промптов — только работа через интерфейсы Core.
 public sealed class MainForm : Form
 {
@@ -26,6 +26,12 @@ public sealed class MainForm : Form
     private readonly List<GenerationRecord> _history = new();
     private bool _isGenerating;
 
+    // Отмена текущей генерации: токен прокидывается в IAiService.GenerateTextAsync.
+    private CancellationTokenSource? _generationCts;
+
+    // Последняя запись генерации: из нее берутся корректные метаданные для экспорта.
+    private GenerationRecord? _lastRecord;
+
     // Верхняя панель
     private ToolStrip _toolStrip = null!;
     private ToolStripButton _settingsButton = null!;
@@ -37,10 +43,10 @@ public sealed class MainForm : Form
     private TextBox _topicBox = null!;
     private ComboBox _toneCombo = null!;
     private ComboBox _lengthCombo = null!;
-    private TextBox _languageBox = null!;
+    private ComboBox _languageCombo = null!;
     private TrackBar _temperatureBar = null!;
     private Label _temperatureLabel = null!;
-    private TableLayoutPanel _dynamicPanel = null!;
+    private Panel _dynamicPanel = null!;
     private Button _generateButton = null!;
     private ProgressBar _progressBar = null!;
 
@@ -89,6 +95,7 @@ public sealed class MainForm : Form
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
         BuildLayout();
+        ApplyUiFont();
         WireEvents();
         UpdateDynamicPanel();
         RefreshModeIndicator();
@@ -107,6 +114,10 @@ public sealed class MainForm : Form
     private ContentLength SelectedLength =>
         ((EnumOption<ContentLength>)_lengthCombo.SelectedItem!).Value;
 
+    // Язык выбирается только из справочника ядра: свободный ввод отклоняется валидацией шаблона.
+    private string SelectedLanguage =>
+        _languageCombo.SelectedItem?.ToString() ?? SupportedLanguages.Default;
+
     private double SelectedTemperature => _temperatureBar.Value / 10.0;
 
     // ---------------------------------------------------------------------
@@ -116,9 +127,10 @@ public sealed class MainForm : Form
     private void BuildLayout()
     {
         Text = "Генератор контента с ИИ";
+        AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1020, 700);
-        MinimumSize = new Size(900, 600);
+        ClientSize = new Size(1060, 720);
+        MinimumSize = new Size(900, 620);
 
         var root = new TableLayoutPanel
         {
@@ -126,6 +138,7 @@ public sealed class MainForm : Form
             ColumnCount = 1,
             RowCount = 3
         };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // ToolStrip
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));  // контент
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));      // StatusStrip
@@ -173,24 +186,47 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
-            FixedPanel = FixedPanel.Panel1
+            FixedPanel = FixedPanel.Panel1,
+            SplitterWidth = 6,
+            Panel1MinSize = 300,
+            Panel2MinSize = 380
         };
         _contentSplit.Panel1.Controls.Add(BuildParamsPanel());
         _contentSplit.Panel2.Controls.Add(BuildTabs());
         return _contentSplit;
     }
 
-    // Окно уже разложено и имеет реальную ширину — можно задать ширину левой колонки.
+    // Окно уже разложено и имеет реальную ширину — задаем удобную ширину левой колонки.
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        FitSplitter(preferredDistance: 360);
+    }
 
-        const int desiredDistance = 340;
-        var maxDistance = _contentSplit.Width - _contentSplit.Panel2MinSize - _contentSplit.SplitterWidth;
-        if (maxDistance > 0)
+    // При растягивании окна сплиттер не выталкивает панели за минимальную ширину.
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        FitSplitter();
+    }
+
+    private void FitSplitter(int? preferredDistance = null)
+    {
+        if (_contentSplit is null || _contentSplit.IsDisposed)
         {
-            _contentSplit.SplitterDistance = Math.Min(desiredDistance, maxDistance);
+            return;
         }
+
+        var maxDistance = _contentSplit.Width - _contentSplit.Panel2MinSize - _contentSplit.SplitterWidth;
+        if (maxDistance <= _contentSplit.Panel1MinSize)
+        {
+            return;
+        }
+
+        _contentSplit.SplitterDistance = Math.Clamp(
+            preferredDistance ?? _contentSplit.SplitterDistance,
+            _contentSplit.Panel1MinSize,
+            maxDistance);
     }
 
     private Control BuildParamsPanel()
@@ -214,7 +250,7 @@ public sealed class MainForm : Form
         _templateCombo.Items.Add(new EnumOption<TemplateType>(TemplateType.TextTransform, "Рерайт / Обработка текста"));
         _templateCombo.SelectedIndex = 0;
 
-        _topicBox = new TextBox();
+        _topicBox = new TextBox { MaxLength = ContentTemplate.MaxTopicLength };
 
         _toneCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         _toneCombo.Items.Add(new EnumOption<ToneOfVoice>(ToneOfVoice.Official, "Официальный"));
@@ -230,7 +266,12 @@ public sealed class MainForm : Form
         _lengthCombo.Items.Add(new EnumOption<ContentLength>(ContentLength.Long, "Подробный"));
         _lengthCombo.SelectedIndex = 1;
 
-        _languageBox = new TextBox { Text = "Русский" };
+        _languageCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        foreach (var language in SupportedLanguages.All)
+        {
+            _languageCombo.Items.Add(language);
+        }
+        _languageCombo.SelectedItem = SupportedLanguages.Default;
 
         _temperatureBar = new TrackBar
         {
@@ -243,17 +284,22 @@ public sealed class MainForm : Form
         };
         _temperatureLabel = MakeCaption("Температура: 0.7");
 
-        _dynamicPanel = new TableLayoutPanel
+        // Контейнер панелей шаблонов: панели создаются один раз и переключаются видимостью.
+        _dynamicPanel = new Panel
         {
             Dock = DockStyle.Top,
-            ColumnCount = 2,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink
         };
-        _dynamicPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _dynamicPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        _generateButton = new Button { Text = "Сгенерировать", Height = 34 };
+        _generateButton = new Button
+        {
+            Text = "Сгенерировать",
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(0, 38),
+            Padding = new Padding(8, 4, 8, 4)
+        };
         _progressBar = new ProgressBar
         {
             Style = ProgressBarStyle.Marquee,
@@ -266,7 +312,7 @@ public sealed class MainForm : Form
         AddParamControl("Тема:", _topicBox);
         AddParamControl("Тональность:", _toneCombo);
         AddParamControl("Объем:", _lengthCombo);
-        AddParamControl("Язык:", _languageBox);
+        AddParamControl("Язык:", _languageCombo);
         AddParamControl(string.Empty, _temperatureBar);
         AddParamControl(string.Empty, _temperatureLabel);
         AddParamControl("Параметры шаблона:", _dynamicPanel);
@@ -307,7 +353,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Multiline = true,
             ScrollBars = ScrollBars.Vertical,
-            Font = new Font("Consolas", 10f),
+            Font = UiFont.CreateEditor(),
             WordWrap = true
         };
 
@@ -489,8 +535,10 @@ public sealed class MainForm : Form
 
     private async void OnGenerateClick(object? sender, EventArgs e)
     {
+        // Повторное нажатие во время генерации останавливает ее.
         if (_isGenerating)
         {
+            _generationCts?.Cancel();
             return;
         }
 
@@ -512,7 +560,7 @@ public sealed class MainForm : Form
         template.Topic = _topicBox.Text.Trim();
         template.Tone = SelectedTone;
         template.Length = SelectedLength;
-        template.Language = string.IsNullOrWhiteSpace(_languageBox.Text) ? "Русский" : _languageBox.Text.Trim();
+        template.Language = SelectedLanguage;
         template.Temperature = SelectedTemperature;
         ApplyTemplateSpecifics(template);
 
@@ -531,16 +579,29 @@ public sealed class MainForm : Form
         }
 
         _isGenerating = true;
-        _generateButton.Enabled = false;
+        _generateButton.Text = "Остановить";
         _progressBar.Visible = true;
         _statusLabel.Text = "Генерация...";
 
+        var cts = new CancellationTokenSource();
+        _generationCts = cts;
+
         try
         {
-            var result = await ActiveService.GenerateTextAsync(promptResult.Data, template.Temperature, _settings);
+            var result = await ActiveService.GenerateTextAsync(
+                promptResult.Data, template.Temperature, _settings, cts.Token);
+
+            // Отмена пользователем — штатный сценарий: без всплывающего окна с ошибкой.
             if (!result.IsSuccess)
             {
-                ShowError(result.ErrorMessage);
+                if (cts.IsCancellationRequested)
+                {
+                    _statusLabel.Text = "Генерация отменена пользователем.";
+                }
+                else
+                {
+                    ShowError(result.ErrorMessage);
+                }
                 return;
             }
 
@@ -555,12 +616,15 @@ public sealed class MainForm : Form
                 Temperature = template.Temperature,
                 ResultText = text
             };
+            _lastRecord = record;
             await _historyStorage.AppendAsync(record);
         }
         finally
         {
+            _generationCts = null;
+            cts.Dispose();
             _isGenerating = false;
-            _generateButton.Enabled = true;
+            _generateButton.Text = "Сгенерировать";
             _progressBar.Visible = false;
         }
     }
@@ -592,14 +656,25 @@ public sealed class MainForm : Form
             return;
         }
 
-        var record = new GenerationRecord
-        {
-            TemplateName = CurrentTemplateDisplayName(),
-            Topic = _topicBox.Text.Trim(),
-            Tone = ToneTitle(SelectedTone),
-            Temperature = SelectedTemperature,
-            ResultText = _editorBox.Text
-        };
+        // Метаданные берутся из последней генерации, а не из полей формы:
+        // в режиме рерайта поле темы пусто, а запись истории уже содержит корректную.
+        var record = _lastRecord is not null
+            ? new GenerationRecord
+            {
+                TemplateName = _lastRecord.TemplateName,
+                Topic = _lastRecord.Topic,
+                Tone = _lastRecord.Tone,
+                Temperature = _lastRecord.Temperature,
+                ResultText = _editorBox.Text
+            }
+            : new GenerationRecord
+            {
+                TemplateName = CurrentTemplateDisplayName(),
+                Topic = _topicBox.Text.Trim(),
+                Tone = ToneTitle(SelectedTone),
+                Temperature = SelectedTemperature,
+                ResultText = _editorBox.Text
+            };
 
         using var dialog = new SaveFileDialog
         {
@@ -632,6 +707,7 @@ public sealed class MainForm : Form
         }
 
         _editorBox.Text = record.ResultText;
+        _lastRecord = record;
         _tabs.SelectedTab = _editorTab;
     }
 
@@ -643,13 +719,22 @@ public sealed class MainForm : Form
             return;
         }
 
-        _history.Remove(record);
-        _historyGrid.Rows.Remove(_historyGrid.CurrentRow);
+        // Сначала фиксируем удаление на диске, потом обновляем интерфейс:
+        // при ошибке сохранения грид не разойдется с файлом истории.
+        var rowIndex = _historyGrid.CurrentRow.Index;
+        var remaining = _history.Where(r => !ReferenceEquals(r, record)).ToList();
 
-        var result = await _historyStorage.SaveAsync(_history);
+        var result = await _historyStorage.SaveAsync(remaining);
         if (!result.IsSuccess)
         {
             ShowError(result.ErrorMessage);
+            return;
+        }
+
+        _history.Remove(record);
+        if (rowIndex >= 0 && rowIndex < _historyGrid.Rows.Count)
+        {
+            _historyGrid.Rows.RemoveAt(rowIndex);
         }
     }
 
@@ -687,6 +772,7 @@ public sealed class MainForm : Form
         if (form.ShowDialog(this) == DialogResult.OK && form.ResultSettings is not null)
         {
             _settings = form.ResultSettings;
+            ApplyUiFont();
             RefreshModeIndicator();
             _statusLabel.Text = "Настройки подключения обновлены.";
         }
@@ -731,6 +817,33 @@ public sealed class MainForm : Form
             $"Символов: {stats.TotalCharacters} | Без пробелов: {stats.CharactersWithoutSpaces} | Слов: {stats.WordCount}";
     }
 
+    // Применяет размер шрифта из настроек ко всему окну: дочерние контролы наследуют
+    // шрифт формы, поэтому отдельных правок в разметке не требуется.
+    private void ApplyUiFont()
+    {
+        Font = UiFont.Create();
+
+        if (_toolStrip is not null)
+        {
+            _toolStrip.Font = Font;
+        }
+
+        if (_statusStrip is not null)
+        {
+            _statusStrip.Font = Font;
+        }
+
+        if (_editorBox is not null)
+        {
+            _editorBox.Font = UiFont.CreateEditor();
+        }
+
+        if (_historyGrid is not null && _historyGrid.Rows.Count > 0)
+        {
+            _historyGrid.AutoResizeRows(DataGridViewAutoSizeRowsMode.AllCellsExceptHeaders);
+        }
+    }
+
     private void RefreshModeIndicator() => _modeLabel.Text = DescribeMode();
 
     private string DescribeMode()
@@ -761,54 +874,72 @@ public sealed class MainForm : Form
         return create.IsSuccess && create.Data is not null ? create.Data.DisplayName : "Контент";
     }
 
-    // Построение динамических полей для выбранного шаблона.
+    // Панели параметров создаются один раз на каждый шаблон и переключаются видимостью,
+    // поэтому введенные значения сохраняются при смене шаблона туда и обратно.
+    private readonly Dictionary<TemplateType, TableLayoutPanel> _templatePanels = new();
+
     private void UpdateDynamicPanel()
     {
         _dynamicPanel.SuspendLayout();
-        _dynamicPanel.Controls.Clear();
-        _dynamicPanel.RowStyles.Clear();
-        _dynamicPanel.RowCount = 0;
-        _dynamicRow = 0;
 
-        _articleKeywords = null;
-        _articleSections = null;
-        _articleConclusion = null;
-        _socialPlatform = null;
-        _socialHashtags = null;
-        _socialEmoji = null;
-        _emailRecipient = null;
-        _emailPurpose = null;
-        _emailCta = null;
-        _transformSource = null;
-        _transformGoal = null;
+        var selected = SelectedTemplateType;
+        foreach (var (type, panel) in _templatePanels)
+        {
+            panel.Visible = type == selected;
+        }
 
-        switch (SelectedTemplateType)
+        if (!_templatePanels.TryGetValue(selected, out var active))
+        {
+            active = BuildTemplatePanel(selected);
+            _templatePanels.Add(selected, active);
+            _dynamicPanel.Controls.Add(active);
+            active.Visible = true;
+        }
+
+        _dynamicPanel.ResumeLayout();
+    }
+
+    // Создание панели специфичных полей одного шаблона.
+    private TableLayoutPanel BuildTemplatePanel(TemplateType type)
+    {
+        var grid = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            ColumnCount = 2,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Visible = false
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        switch (type)
         {
             case TemplateType.Article:
                 _articleKeywords = new TextBox();
                 _articleSections = new NumericUpDown { Minimum = 1, Maximum = 10, Value = 3 };
                 _articleConclusion = new CheckBox { Text = "Добавить заключение", Checked = true, AutoSize = true };
-                AddDynamicRow("Ключевые слова:", _articleKeywords);
-                AddDynamicRow("Разделов (1-10):", _articleSections);
-                AddDynamicRow(string.Empty, _articleConclusion);
+                AddDynamicRow(grid, "Ключевые слова:", _articleKeywords);
+                AddDynamicRow(grid, "Разделов (1-10):", _articleSections);
+                AddDynamicRow(grid, string.Empty, _articleConclusion);
                 break;
 
             case TemplateType.SocialPost:
                 _socialPlatform = new TextBox { Text = "Telegram" };
                 _socialHashtags = new CheckBox { Text = "Добавить хештеги", Checked = true, AutoSize = true };
                 _socialEmoji = new CheckBox { Text = "Использовать эмодзи", Checked = true, AutoSize = true };
-                AddDynamicRow("Площадка:", _socialPlatform);
-                AddDynamicRow(string.Empty, _socialHashtags);
-                AddDynamicRow(string.Empty, _socialEmoji);
+                AddDynamicRow(grid, "Площадка:", _socialPlatform);
+                AddDynamicRow(grid, string.Empty, _socialHashtags);
+                AddDynamicRow(grid, string.Empty, _socialEmoji);
                 break;
 
             case TemplateType.Email:
                 _emailRecipient = new TextBox { Text = "Партнер" };
                 _emailPurpose = new TextBox();
                 _emailCta = new TextBox();
-                AddDynamicRow("Получатель:", _emailRecipient);
-                AddDynamicRow("Цель письма:", _emailPurpose);
-                AddDynamicRow("Призыв к действию:", _emailCta);
+                AddDynamicRow(grid, "Получатель:", _emailRecipient);
+                AddDynamicRow(grid, "Цель письма:", _emailPurpose);
+                AddDynamicRow(grid, "Призыв к действию:", _emailCta);
                 break;
 
             case TemplateType.TextTransform:
@@ -819,26 +950,24 @@ public sealed class MainForm : Form
                     Height = 110
                 };
                 _transformGoal = new TextBox { Text = "Сделать глубокий рерайт с сохранением исходного смысла" };
-                AddDynamicRow("Исходный текст:", _transformSource);
-                AddDynamicRow("Цель обработки:", _transformGoal);
+                AddDynamicRow(grid, "Исходный текст:", _transformSource);
+                AddDynamicRow(grid, "Цель обработки:", _transformGoal);
                 break;
         }
 
-        _dynamicPanel.ResumeLayout();
+        return grid;
     }
 
-    private int _dynamicRow;
-
-    private void AddDynamicRow(string caption, Control control)
+    private static void AddDynamicRow(TableLayoutPanel grid, string caption, Control control)
     {
         control.Dock = DockStyle.Top;
         control.Margin = new Padding(3, 0, 3, 6);
 
-        _dynamicPanel.Controls.Add(MakeCaption(caption), 0, _dynamicRow);
-        _dynamicPanel.Controls.Add(control, 1, _dynamicRow);
-        _dynamicPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        _dynamicRow++;
-        _dynamicPanel.RowCount = _dynamicRow;
+        var row = grid.RowCount;
+        grid.Controls.Add(MakeCaption(caption), 0, row);
+        grid.Controls.Add(control, 1, row);
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowCount = row + 1;
     }
 
     // Перенос значений динамических полей в объект шаблона.
