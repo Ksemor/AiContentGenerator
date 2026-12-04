@@ -201,8 +201,11 @@ public sealed class OpenAiService : IAiService
             StatusChanged?.Invoke(msg);
             return OperationResult<string>.Failure(msg);
         }
+        // Нормализация переносов строк (\n -> Environment.NewLine):
+        // WinForms TextBox не отображает одиночный \n как перенос строки и склеивает абзацы
+        var normalized = content.Trim().ReplaceLineEndings();
         StatusChanged?.Invoke("Генерация успешно завершена.");
-        return OperationResult<string>.Success(content.Trim());
+        return OperationResult<string>.Success(normalized);
     }
 
     // Обертка над HttpContent: переключает статус на ожидание модели сразу после отправки JSON на сервер
