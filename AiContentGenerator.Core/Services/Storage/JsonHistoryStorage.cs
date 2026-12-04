@@ -12,7 +12,7 @@ public sealed class JsonHistoryStorage : IHistoryStorage
         WriteIndented = true
     };
 
-    private readonly string _filePath = Path.Combine(AppContext.BaseDirectory, DefaultFileName);
+    private readonly string _filePath = StorageFileHelper.GetFilePath(DefaultFileName);
 
     public event Action<GenerationRecord>? RecordAdded;
 
@@ -63,7 +63,7 @@ public sealed class JsonHistoryStorage : IHistoryStorage
         try
         {
             var json = JsonSerializer.Serialize(records, SerializerOptions);
-            await File.WriteAllTextAsync(_filePath, json);
+            await StorageFileHelper.WriteAllTextAtomicAsync(_filePath, json);
 
             return OperationResult<bool>.Success(true);
         }

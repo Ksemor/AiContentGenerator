@@ -1,5 +1,6 @@
 using System.Text;
 using AiContentGenerator.Core.Domain.Models;
+using AiContentGenerator.Core.Domain.Templates;
 
 namespace AiContentGenerator.Core.Services.AI;
 
@@ -8,9 +9,6 @@ public sealed class MockAiService : IAiService
 {
     // Небольшая пауза, чтобы интерфейс успел показать ProgressBar и строку статуса
     private const int SimulatedLatencyMs = 600;
-
-    // Ограничение длины темы, чтобы демонстрационный текст не разрастался бесконечно
-    private const int MaxTopicLength = 120;
 
     public event Action<string>? StatusChanged;
 
@@ -109,7 +107,9 @@ public sealed class MockAiService : IAiService
         return "тема не указана";
     }
 
-    // Защитное программирование: обрезаем слишком длинную тему
+    // Защитное программирование: обрезаем слишком длинную тему по общему лимиту шаблонов
     private static string Limit(string value) =>
-        value.Length <= MaxTopicLength ? value : value[..MaxTopicLength].TrimEnd() + "...";
+        value.Length <= ContentTemplate.MaxTopicLength
+            ? value
+            : value[..ContentTemplate.MaxTopicLength].TrimEnd() + "...";
 }
