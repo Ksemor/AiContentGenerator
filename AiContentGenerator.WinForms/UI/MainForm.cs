@@ -178,18 +178,21 @@ public sealed class MainForm : Form
         return _statusStrip;
     }
 
+    private const int Panel1MinWidth = 300;
+    private const int Panel2MinWidth = 380;
+    private const int DefaultLeftColumnWidth = 360;
+
     private SplitContainer BuildContentSplit()
     {
-        // SplitterDistance выставляется в OnShown: в конструкторе у контрола ещё
-        // размер по умолчанию (150x100), и WinForms «прижал» бы левую колонку.
+        // Panel1MinSize, Panel2MinSize и SplitterDistance выставляются в OnShown/FitSplitter:
+        // в конструкторе у SplitContainer ширина по умолчанию 150px, и установка минимумов
+        // 300/380 сразу падает с InvalidOperationException.
         _contentSplit = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
             FixedPanel = FixedPanel.Panel1,
-            SplitterWidth = 6,
-            Panel1MinSize = 300,
-            Panel2MinSize = 380
+            SplitterWidth = 6
         };
         _contentSplit.Panel1.Controls.Add(BuildParamsPanel());
         _contentSplit.Panel2.Controls.Add(BuildTabs());
@@ -200,7 +203,7 @@ public sealed class MainForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        FitSplitter(preferredDistance: 360);
+        FitSplitter(preferredDistance: DefaultLeftColumnWidth);
     }
 
     // При растягивании окна сплиттер не выталкивает панели за минимальную ширину.
@@ -212,21 +215,37 @@ public sealed class MainForm : Form
 
     private void FitSplitter(int? preferredDistance = null)
     {
-        if (_contentSplit is null || _contentSplit.IsDisposed)
+        if (_contentSplit is null || _contentSplit.IsDisposed || !_contentSplit.IsHandleCreated
+            || WindowState == FormWindowState.Minimized)
         {
             return;
         }
 
-        var maxDistance = _contentSplit.Width - _contentSplit.Panel2MinSize - _contentSplit.SplitterWidth;
-        if (maxDistance <= _contentSplit.Panel1MinSize)
+        var maxDistance = _contentSplit.Width - Panel2MinWidth - _contentSplit.SplitterWidth;
+        if (maxDistance < Panel1MinWidth)
         {
             return;
         }
 
-        _contentSplit.SplitterDistance = Math.Clamp(
+        var target = Math.Clamp(
             preferredDistance ?? _contentSplit.SplitterDistance,
-            _contentSplit.Panel1MinSize,
+            Panel1MinWidth,
             maxDistance);
+
+        if (_contentSplit.SplitterDistance != target)
+        {
+            _contentSplit.SplitterDistance = target;
+        }
+
+        if (_contentSplit.Panel1MinSize != Panel1MinWidth)
+        {
+            _contentSplit.Panel1MinSize = Panel1MinWidth;
+        }
+
+        if (_contentSplit.Panel2MinSize != Panel2MinWidth)
+        {
+            _contentSplit.Panel2MinSize = Panel2MinWidth;
+        }
     }
 
     private Control BuildParamsPanel()
