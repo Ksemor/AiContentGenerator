@@ -7,13 +7,21 @@ namespace AiContentGenerator.Core.Domain.Templates;
 public abstract class ContentTemplate
 {
     private double _temperature = 0.7;
+    private int _targetWordCount = DefaultWordCount;
 
-    // Максимально допустимая длина темы — единый источник правды для Core и UI
+    // Единый источник правды по ограничениям параметров для Core и UI
     public const int MaxTopicLength = 300;
+    public const int MinWordCount = 50;
+    public const int MaxWordCount = 1000;
+    public const int DefaultWordCount = 300;
+    public const int WordCountStep = 50;
 
     private string _topic = string.Empty;
 
     public abstract string DisplayName { get; }
+
+    // Обязательность темы: наследники вроде рерайта могут допускать пустую тему при валидации
+    protected virtual bool RequiresTopic => true;
 
     // Защитное программирование: тема не может быть длиннее 300 символов
     public string Topic
@@ -25,9 +33,15 @@ public abstract class ContentTemplate
     }
 
     public ToneOfVoice Tone { get; set; } = ToneOfVoice.Official;
-    public ContentLength Length { get; set; } = ContentLength.Medium;
     public string Language { get; set; } = SupportedLanguages.Default;
-    
+
+    // Ограничение целевого объема текста в допустимом диапазоне [50, 1000] слов
+    public int TargetWordCount
+    {
+        get => _targetWordCount;
+        set => _targetWordCount = Math.Clamp(value, MinWordCount, MaxWordCount);
+    }
+
     // Ограничение температуры в допустимом диапазоне [0.0, 1.0]
     public double Temperature
     {
@@ -35,10 +49,10 @@ public abstract class ContentTemplate
         set => _temperature = Math.Clamp(value, 0.0, 1.0);
     }
 
-    // Валидация обязательных параметров перед генерацией
+    // Валидация обязательных параметров перед генерацией (чистая проверка без изменения состояния)
     public virtual OperationResult<bool> Validate()
     {
-        if (string.IsNullOrWhiteSpace(Topic))
+        if (RequiresTopic && string.IsNullOrWhiteSpace(Topic))
         {
             return OperationResult<bool>.Failure("Поле «Тема» обязательно для заполнения.");
         }
@@ -60,21 +74,32 @@ public abstract class ContentTemplate
     // Полиморфная сборка промпта в классах-наследниках
     public abstract OperationResult<PromptPackage> BuildPrompt();
 
+    // Общий каркас системного промпта с жесткими правилами формата и типографики
+    protected string BuildSystemPrompt(string roleDescription) => string.Join('\n',
+    [
+        roleDescription,
+        $"Язык ответа: строго {Language}.",
+        GetToneInstruction(Tone),
+        "Обязательные правила вывода:",
+        "1. Выводи ТОЛЬКО готовый текст результата — без вступлений («Конечно, вот...»), пояснений, мета-комментариев и блоков кода (```).",
+        "2. Строго соблюдай заданную структуру и все ограничения из запроса пользователя.",
+        "3. Соблюдай аккуратную пунктуацию и типографику: обязательно ставь пробел после каждой точки, запятой, двоеточия, вопросительного и восклицательного знака; не склеивай соседние предложения."
+    ]);
+
+    protected string GetWordCountInstruction()
+    {
+        var minAcceptable = Math.Max(MinWordCount, (int)Math.Round(TargetWordCount * 0.85));
+        var maxAcceptable = (int)Math.Round(TargetWordCount * 1.15);
+        return $"Целевой объем: около {TargetWordCount} слов (допустимый диапазон: {minAcceptable}–{maxAcceptable} слов).";
+    }
+
     protected static string GetToneInstruction(ToneOfVoice tone) => tone switch
     {
-        ToneOfVoice.Official => "Стиль: официально-деловой, строгий, без просторечий.",
-        ToneOfVoice.Friendly => "Стиль: дружелюбный, открытый, теплый и разговорный.",
-        ToneOfVoice.Expert => "Стиль: экспертный, аналитический, с точной терминологией.",
-        ToneOfVoice.Sales => "Стиль: продающий, убедительный, с акцентом на выгоду читателя.",
-        ToneOfVoice.Humorous => "Стиль: с уместным легким юмором, иронией и метафорами.",
-        _ => "Стиль: нейтральный."
-    };
-
-    protected static string GetLengthInstruction(ContentLength length) => length switch
-    {
-        ContentLength.Short => "Объем: краткий текст (примерно 70-150 слов), емко и по сути.",
-        ContentLength.Medium => "Объем: средний текст (примерно 250-450 слов), оптимальная глубина.",
-        ContentLength.Long => "Объем: подробный материал (от 600 слов и более) с абзацами.",
-        _ => "Объем: средний сбалансированный текст."
+        ToneOfVoice.Official => "Стиль: официально-деловой, строгий, без просторечий и канцеляризмов.",
+        ToneOfVoice.Friendly => "Стиль: дружелюбный, открытый, теплый и живой разговорный.",
+        ToneOfVoice.Expert => "Стиль: экспертный, аналитический, с точной терминологией и аргументацией.",
+        ToneOfVoice.Sales => "Стиль: продающий, убедительный, с фокусом на конкретную выгоду для читателя.",
+        ToneOfVoice.Humorous => "Стиль: легкий, остроумный, с уместной иронией и живыми метафорами.",
+        _ => "Стиль: нейтральный и ясный."
     };
 }

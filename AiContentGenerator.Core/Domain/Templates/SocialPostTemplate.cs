@@ -35,29 +35,26 @@ public sealed class SocialPostTemplate : ContentTemplate
             return OperationResult<PromptPackage>.Failure(validation.ErrorMessage);
         }
 
-        var systemPrompt =
-            $"Ты — профессиональный SMM-специалист. " +
-            $"Пиши вовлекающие посты для площадки {Platform} на языке: {Language}. " +
-            $"{GetToneInstruction(Tone)}";
+        var platform = Platform.Trim();
+        var systemPrompt = BuildSystemPrompt(
+            $"Ты — профессиональный SMM-редактор, который пишет вовлекающие публикации для площадки {platform}.");
 
         var sb = new StringBuilder();
-        sb.AppendLine($"Напиши публикацию для {Platform} на тему: «{Topic}».");
-        sb.AppendLine(GetLengthInstruction(Length));
-        sb.AppendLine("Сделай цепляющий заголовок в первой строке.");
-
-        if (IncludeEmoji)
-        {
-            sb.AppendLine("Используй подходящие эмодзи для разделения пунктов и акцентов.");
-        }
-        else
-        {
-            sb.AppendLine("Не используй эмодзи, только чистый текст.");
-        }
-
-        if (IncludeHashtags)
-        {
-            sb.AppendLine("В самом конце добавь 3-5 тематических хештегов.");
-        }
+        sb.AppendLine($"Напиши публикацию для площадки {platform} на тему: «{Topic}».");
+        sb.AppendLine(GetWordCountInstruction());
+        sb.AppendLine();
+        sb.AppendLine("СТРУКТУРА ОТВЕТА (соблюдай строго по порядку):");
+        sb.AppendLine("1. Первая строка — короткий цепляющий заголовок-хук.");
+        sb.AppendLine($"2. Основной текст: короткие абзацы или маркированный список, адаптированный под формат {platform}.");
+        sb.AppendLine("3. Финальная фраза с мягким вовлечением аудитории (вопрос или приглашение к обсуждению).");
+        sb.AppendLine();
+        sb.AppendLine("ТРЕБОВАНИЯ:");
+        sb.AppendLine(IncludeEmoji
+            ? "- Эмодзи: используй умеренно (3–6 штук) для визуальных акцентов."
+            : "- Эмодзи: СТРОГО ЗАПРЕЩЕНЫ, не используй ни одного эмодзи.");
+        sb.AppendLine(IncludeHashtags
+            ? "- Хештеги: добавь ровно 3–5 тематических хештегов отдельной последней строкой через пробел."
+            : "- Хештеги: СТРОГО ЗАПРЕЩЕНЫ, не добавляй ни одного символа #.");
 
         var package = new PromptPackage(systemPrompt, sb.ToString().TrimEnd());
         return OperationResult<PromptPackage>.Success(package);
