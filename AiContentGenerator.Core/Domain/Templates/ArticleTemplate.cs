@@ -27,7 +27,7 @@ public sealed class ArticleTemplate : ContentTemplate
         return OperationResult<bool>.Success(true);
     }
 
-    // Сборка промпта со структурой статьи
+    // Сборка промпта с явной структурой статьи для стабильного следования формату
     public override OperationResult<PromptPackage> BuildPrompt()
     {
         var validation = Validate();
@@ -36,24 +36,27 @@ public sealed class ArticleTemplate : ContentTemplate
             return OperationResult<PromptPackage>.Failure(validation.ErrorMessage);
         }
 
-        var systemPrompt =
-            $"Ты — профессиональный копирайтер. " +
-            $"Пиши качественные статьи на языке: {Language}. " +
-            $"{GetToneInstruction(Tone)}";
+        var systemPrompt = BuildSystemPrompt(
+            "Ты — профессиональный редактор и копирайтер, специализирующийся на структурированных статьях.");
 
         var sb = new StringBuilder();
         sb.AppendLine($"Напиши статью на тему: «{Topic}».");
-        sb.AppendLine(GetLengthInstruction(Length));
-        sb.AppendLine($"Структурируй материал примерно на {SectionsCount} логических разделов с подзаголовками.");
+        sb.AppendLine(GetWordCountInstruction());
+        sb.AppendLine();
+        sb.AppendLine("СТРУКТУРА ОТВЕТА (соблюдай строго по порядку):");
+        sb.AppendLine("1. Заголовок статьи в формате «# Заголовок».");
+        sb.AppendLine("2. Короткое введение (2–3 предложения) без отдельного подзаголовка.");
+        sb.AppendLine($"3. Ровно {SectionsCount} содержательных разделов с подзаголовками в формате «## Название раздела» (по 1–2 абзаца в каждом разделе).");
+        sb.AppendLine(IncludeConclusion
+            ? "4. Финальный раздел «## Заключение» с краткими выводами."
+            : "4. Раздел «Заключение» НЕ добавляй — заверши статью последним основным разделом.");
+        sb.AppendLine();
+        sb.AppendLine("ТРЕБОВАНИЯ:");
+        sb.AppendLine("- Отделяй абзацы и разделы пустой строкой.");
 
         if (!string.IsNullOrWhiteSpace(Keywords))
         {
-            sb.AppendLine($"Обязательно включи ключевые слова: {Keywords.Trim()}.");
-        }
-
-        if (IncludeConclusion)
-        {
-            sb.AppendLine("В конце статьи добавь блок с краткими выводами («Заключение»).");
+            sb.AppendLine($"- Органично используй в тексте каждое из ключевых слов: {Keywords.Trim()}.");
         }
 
         var package = new PromptPackage(systemPrompt, sb.ToString().TrimEnd());

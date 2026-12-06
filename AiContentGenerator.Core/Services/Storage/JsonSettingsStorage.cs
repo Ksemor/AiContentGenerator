@@ -12,7 +12,7 @@ public sealed class JsonSettingsStorage : ISettingsStorage
         WriteIndented = true
     };
 
-    private readonly string _filePath = Path.Combine(AppContext.BaseDirectory, DefaultFileName);
+    private readonly string _filePath = StorageFileHelper.GetFilePath(DefaultFileName);
 
     public async Task<OperationResult<AppSettings>> LoadAsync()
     {
@@ -32,7 +32,8 @@ public sealed class JsonSettingsStorage : ISettingsStorage
             var settings = JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions);
             if (settings is null)
             {
-                return OperationResult<AppSettings>.Failure("Файл настроек не найден");
+                return OperationResult<AppSettings>.Failure(
+                    "Не удалось разобрать файл настроек. Проверьте settings.json или настройте подключение заново.");
             }
 
             return OperationResult<AppSettings>.Success(settings);
@@ -62,7 +63,7 @@ public sealed class JsonSettingsStorage : ISettingsStorage
         try
         {
             var json = JsonSerializer.Serialize(settings, SerializerOptions);
-            await File.WriteAllTextAsync(_filePath, json);
+            await StorageFileHelper.WriteAllTextAtomicAsync(_filePath, json);
 
             return OperationResult<bool>.Success(true);
         }

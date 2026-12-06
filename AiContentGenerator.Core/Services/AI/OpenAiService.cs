@@ -42,7 +42,12 @@ public sealed class OpenAiService : IAiService
         try
         {
             StatusChanged?.Invoke("Подготовка запроса к модели...");
-            using var request = BuildHttpRequest(endpointUrl, prompt, temperature, settings);
+            using var request = BuildHttpRequest(
+                endpointUrl,
+                prompt,
+                temperature,
+                settings,
+                () => StatusChanged?.Invoke("Запрос отправлен. Ожидание ответа от модели..."));
 
             StatusChanged?.Invoke("Отправка запроса к серверу ИИ...");
             using var response = await _httpClient.SendAsync(request, cancellationToken);
@@ -113,7 +118,8 @@ public sealed class OpenAiService : IAiService
         string endpointUrl,
         PromptPackage prompt,
         double temperature,
-        AppSettings settings)
+        AppSettings settings,
+        Action onRequestSent)
     {
         var modelName = string.IsNullOrWhiteSpace(settings.ModelName)
             ? "local-model"
@@ -131,7 +137,7 @@ public sealed class OpenAiService : IAiService
         var json = JsonSerializer.Serialize(payload);
         var request = new HttpRequestMessage(HttpMethod.Post, endpointUrl)
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json")
+            Content = new NotifyOnSentJsonContent(json, onRequestSent)
         };
         // Передача ключа авторизации только при его наличии
         if (!string.IsNullOrWhiteSpace(settings.ApiKey))
@@ -195,8 +201,43 @@ public sealed class OpenAiService : IAiService
             StatusChanged?.Invoke(msg);
             return OperationResult<string>.Failure(msg);
         }
+        // Нормализация переносов строк (\n -> Environment.NewLine):
+        // WinForms TextBox не отображает одиночный \n как перенос строки и склеивает абзацы
+        var normalized = content.Trim().ReplaceLineEndings();
         StatusChanged?.Invoke("Генерация успешно завершена.");
-        return OperationResult<string>.Success(content.Trim());
+        return OperationResult<string>.Success(normalized);
     }
 
+    // Обертка над HttpContent: переключает статус на ожидание модели сразу после отправки JSON на сервер
+    private sealed class NotifyOnSentJsonContent : HttpContent
+    {
+        private readonly byte[] _payload;
+        private readonly Action _onSent;
+
+        public NotifyOnSentJsonContent(string json, Action onSent)
+        {
+            _payload = Encoding.UTF8.GetBytes(json);
+            _onSent = onSent;
+            Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream,
+            TransportContext? context,
+            CancellationToken cancellationToken)
+        {
+            await stream.WriteAsync(_payload, cancellationToken);
+            await stream.FlushAsync(cancellationToken);
+            _onSent();
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _payload.Length;
+            return true;
+        }
+    }
 }
