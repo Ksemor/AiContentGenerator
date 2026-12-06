@@ -42,7 +42,8 @@ public sealed class MainForm : Form
     private ComboBox _templateCombo = null!;
     private TextBox _topicBox = null!;
     private ComboBox _toneCombo = null!;
-    private ComboBox _lengthCombo = null!;
+    private TrackBar _wordCountBar = null!;
+    private Label _wordCountLabel = null!;
     private ComboBox _languageCombo = null!;
     private TrackBar _temperatureBar = null!;
     private Label _temperatureLabel = null!;
@@ -70,6 +71,7 @@ public sealed class MainForm : Form
     private TextBox _editorBox = null!;
     private Label _statsLabel = null!;
     private FlowLayoutPanel _editorButtons = null!;
+    private TextBox _historySearchBox = null!;
     private DataGridView _historyGrid = null!;
     private SplitContainer _contentSplit = null!;
 
@@ -111,8 +113,7 @@ public sealed class MainForm : Form
     private ToneOfVoice SelectedTone =>
         ((EnumOption<ToneOfVoice>)_toneCombo.SelectedItem!).Value;
 
-    private ContentLength SelectedLength =>
-        ((EnumOption<ContentLength>)_lengthCombo.SelectedItem!).Value;
+    private int SelectedWordCount => _wordCountBar.Value * ContentTemplate.WordCountStep;
 
     // Язык выбирается только из справочника ядра: свободный ввод отклоняется валидацией шаблона.
     private string SelectedLanguage =>
@@ -279,11 +280,18 @@ public sealed class MainForm : Form
         _toneCombo.Items.Add(new EnumOption<ToneOfVoice>(ToneOfVoice.Humorous, "С юмором"));
         _toneCombo.SelectedIndex = 1;
 
-        _lengthCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        _lengthCombo.Items.Add(new EnumOption<ContentLength>(ContentLength.Short, "Короткий"));
-        _lengthCombo.Items.Add(new EnumOption<ContentLength>(ContentLength.Medium, "Средний"));
-        _lengthCombo.Items.Add(new EnumOption<ContentLength>(ContentLength.Long, "Подробный"));
-        _lengthCombo.SelectedIndex = 1;
+        _wordCountBar = new TrackBar
+        {
+            AutoSize = false,
+            Height = 26,
+            Minimum = ContentTemplate.MinWordCount / ContentTemplate.WordCountStep,
+            Maximum = ContentTemplate.MaxWordCount / ContentTemplate.WordCountStep,
+            TickFrequency = 1,
+            Value = ContentTemplate.DefaultWordCount / ContentTemplate.WordCountStep,
+            SmallChange = 1,
+            LargeChange = 2
+        };
+        _wordCountLabel = MakeCaption($"Объем: ~{ContentTemplate.DefaultWordCount} слов");
 
         _languageCombo = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         foreach (var language in SupportedLanguages.All)
@@ -294,6 +302,8 @@ public sealed class MainForm : Form
 
         _temperatureBar = new TrackBar
         {
+            AutoSize = false,
+            Height = 26,
             Minimum = 0,
             Maximum = 10,
             TickFrequency = 1,
@@ -330,10 +340,9 @@ public sealed class MainForm : Form
         AddParamControl("Шаблон:", _templateCombo);
         AddParamControl("Тема:", _topicBox);
         AddParamControl("Тональность:", _toneCombo);
-        AddParamControl("Объем:", _lengthCombo);
         AddParamControl("Язык:", _languageCombo);
-        AddParamControl(string.Empty, _temperatureBar);
-        AddParamControl(string.Empty, _temperatureLabel);
+        AddParamControl(_wordCountLabel, _wordCountBar);
+        AddParamControl(_temperatureLabel, _temperatureBar);
         AddParamControl("Параметры шаблона:", _dynamicPanel);
         AddParamControl(string.Empty, _generateButton);
         AddParamControl(string.Empty, _progressBar);
@@ -423,11 +432,44 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             Padding = new Padding(8)
         };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var searchBar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = new Padding(0, 0, 0, 8)
+        };
+        searchBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        searchBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        searchBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        _historySearchBox = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            PlaceholderText = "Поиск по теме, шаблону, тону или тексту...",
+            Margin = new Padding(6, 2, 6, 0)
+        };
+        var clearSearchButton = new Button
+        {
+            Text = "Сброс",
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Margin = new Padding(0)
+        };
+        clearSearchButton.Click += (_, _) => _historySearchBox.Clear();
+
+        searchBar.Controls.Add(MakeCaption("Поиск:"), 0, 0);
+        searchBar.Controls.Add(_historySearchBox, 1, 0);
+        searchBar.Controls.Add(clearSearchButton, 2, 0);
 
         _historyGrid = new DataGridView
         {
@@ -480,18 +522,36 @@ public sealed class MainForm : Form
         buttons.Controls.Add(deleteButton);
         buttons.Controls.Add(clearButton);
 
-        layout.Controls.Add(_historyGrid, 0, 0);
-        layout.Controls.Add(buttons, 0, 1);
+        layout.Controls.Add(searchBar, 0, 0);
+        layout.Controls.Add(_historyGrid, 0, 1);
+        layout.Controls.Add(buttons, 0, 2);
         return layout;
     }
 
     // Добавляет подпись и контрол новой строкой в панель параметров.
     private void AddParamControl(string caption, Control control)
     {
+        if (string.IsNullOrEmpty(caption))
+        {
+            control.Dock = DockStyle.Top;
+            control.Margin = new Padding(3, 0, 3, 8);
+
+            _paramsLayout.Controls.Add(control, 0, _paramRow);
+            _paramsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _paramRow++;
+            _paramsLayout.RowCount = _paramRow;
+            return;
+        }
+
+        AddParamControl(MakeCaption(caption), control);
+    }
+
+    private void AddParamControl(Label captionLabel, Control control)
+    {
         control.Dock = DockStyle.Top;
         control.Margin = new Padding(3, 0, 3, 8);
 
-        _paramsLayout.Controls.Add(MakeCaption(caption), 0, _paramRow);
+        _paramsLayout.Controls.Add(captionLabel, 0, _paramRow);
         _paramsLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _paramRow++;
 
@@ -517,10 +577,13 @@ public sealed class MainForm : Form
     private void WireEvents()
     {
         _templateCombo.SelectedIndexChanged += (_, _) => UpdateDynamicPanel();
+        _wordCountBar.ValueChanged += (_, _) =>
+            _wordCountLabel.Text = $"Объем: ~{SelectedWordCount} слов";
         _temperatureBar.ValueChanged += (_, _) =>
             _temperatureLabel.Text = $"Температура: {SelectedTemperature:0.0}";
         _generateButton.Click += OnGenerateClick;
         _editorBox.TextChanged += (_, _) => UpdateStatistics();
+        _historySearchBox.TextChanged += (_, _) => RefreshHistoryGrid();
         Load += async (_, _) => await LoadHistoryAsync();
 
         // Издатель-подписчик: строка состояния слушает оба сервиса.
@@ -531,8 +594,24 @@ public sealed class MainForm : Form
         _historyStorage.RecordAdded += OnRecordAdded;
     }
 
+    // При закрытии окна отменяем активную генерацию и отписываемся от событий сервисов,
+    // чтобы не поймать ObjectDisposedException после уничтожения формы.
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _generationCts?.Cancel();
+        _openAiService.StatusChanged -= OnStatusChanged;
+        _mockAiService.StatusChanged -= OnStatusChanged;
+        _historyStorage.RecordAdded -= OnRecordAdded;
+        base.OnFormClosing(e);
+    }
+
     private void OnStatusChanged(string message)
     {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
         if (InvokeRequired)
         {
             BeginInvoke(new Action<string>(OnStatusChanged), message);
@@ -543,13 +622,18 @@ public sealed class MainForm : Form
 
     private void OnRecordAdded(GenerationRecord record)
     {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
         if (InvokeRequired)
         {
             BeginInvoke(new Action<GenerationRecord>(OnRecordAdded), record);
             return;
         }
         _history.Add(record);
-        AddHistoryRow(record);
+        RefreshHistoryGrid();
     }
 
     private async void OnGenerateClick(object? sender, EventArgs e)
@@ -578,7 +662,7 @@ public sealed class MainForm : Form
         var template = create.Data;
         template.Topic = _topicBox.Text.Trim();
         template.Tone = SelectedTone;
-        template.Length = SelectedLength;
+        template.TargetWordCount = SelectedWordCount;
         template.Language = SelectedLanguage;
         template.Temperature = SelectedTemperature;
         ApplyTemplateSpecifics(template);
@@ -610,6 +694,11 @@ public sealed class MainForm : Form
             var result = await ActiveService.GenerateTextAsync(
                 promptResult.Data, template.Temperature, _settings, cts.Token);
 
+            if (IsDisposed)
+            {
+                return;
+            }
+
             // Отмена пользователем — штатный сценарий: без всплывающего окна с ошибкой.
             if (!result.IsSuccess)
             {
@@ -636,15 +725,24 @@ public sealed class MainForm : Form
                 ResultText = text
             };
             _lastRecord = record;
-            await _historyStorage.AppendAsync(record);
+
+            var appendResult = await _historyStorage.AppendAsync(record);
+            if (!IsDisposed && !appendResult.IsSuccess)
+            {
+                ShowError(appendResult.ErrorMessage);
+            }
         }
         finally
         {
             _generationCts = null;
             cts.Dispose();
             _isGenerating = false;
-            _generateButton.Text = "Сгенерировать";
-            _progressBar.Visible = false;
+
+            if (!IsDisposed)
+            {
+                _generateButton.Text = "Сгенерировать";
+                _progressBar.Visible = false;
+            }
         }
     }
 
@@ -740,7 +838,6 @@ public sealed class MainForm : Form
 
         // Сначала фиксируем удаление на диске, потом обновляем интерфейс:
         // при ошибке сохранения грид не разойдется с файлом истории.
-        var rowIndex = _historyGrid.CurrentRow.Index;
         var remaining = _history.Where(r => !ReferenceEquals(r, record)).ToList();
 
         var result = await _historyStorage.SaveAsync(remaining);
@@ -751,10 +848,7 @@ public sealed class MainForm : Form
         }
 
         _history.Remove(record);
-        if (rowIndex >= 0 && rowIndex < _historyGrid.Rows.Count)
-        {
-            _historyGrid.Rows.RemoveAt(rowIndex);
-        }
+        RefreshHistoryGrid();
     }
 
     private async void OnClearHistoryClick(object? sender, EventArgs e)
@@ -775,14 +869,17 @@ public sealed class MainForm : Form
             return;
         }
 
-        _history.Clear();
-        _historyGrid.Rows.Clear();
-
-        var result = await _historyStorage.SaveAsync(_history);
+        // Сначала очищаем файл на диске, потом сбрасываем таблицу в UI.
+        var result = await _historyStorage.SaveAsync(new List<GenerationRecord>());
         if (!result.IsSuccess)
         {
             ShowError(result.ErrorMessage);
+            return;
         }
+
+        _history.Clear();
+        _historySearchBox.Clear();
+        RefreshHistoryGrid();
     }
 
     private void OnSettingsClick(object? sender, EventArgs e)
@@ -811,10 +908,46 @@ public sealed class MainForm : Form
         }
 
         _history.Clear();
-        _historyGrid.Rows.Clear();
         foreach (var record in result.Data ?? new List<GenerationRecord>())
         {
             _history.Add(record);
+        }
+
+        RefreshHistoryGrid();
+    }
+
+    // Отображение истории с фильтрацией через IHistoryStorage.Filter и делегат Func<GenerationRecord, bool>.
+    private void RefreshHistoryGrid()
+    {
+        var query = _historySearchBox.Text.Trim();
+        List<GenerationRecord> visibleRecords;
+
+        if (string.IsNullOrEmpty(query))
+        {
+            visibleRecords = _history;
+        }
+        else
+        {
+            var filtered = _historyStorage.Filter(
+                _history,
+                record =>
+                    record.Topic.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || record.TemplateName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || record.Tone.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || record.ResultText.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+            if (!filtered.IsSuccess || filtered.Data is null)
+            {
+                ShowError(filtered.ErrorMessage);
+                return;
+            }
+
+            visibleRecords = filtered.Data;
+        }
+
+        _historyGrid.Rows.Clear();
+        foreach (var record in visibleRecords)
+        {
             AddHistoryRow(record);
         }
     }

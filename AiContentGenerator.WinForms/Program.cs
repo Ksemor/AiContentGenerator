@@ -10,9 +10,10 @@ namespace AiContentGenerator.WinForms;
 // Точка входа и Composition Root: собирает зависимости Core и запускает UI.
 static class Program
 {
-    // async Main вместо блокирующего GetAwaiter().GetResult() при загрузке настроек.
+    // Строго синхронный [STAThread] void Main: при async Task Main первый await
+    // переводит продолжение в MTA-поток ThreadPool, из-за чего ломаются SaveFileDialog и Clipboard.
     [STAThread]
-    static async Task Main()
+    static void Main()
     {
         ApplicationConfiguration.Initialize();
 
@@ -35,7 +36,7 @@ static class Program
             new MarkdownExporter()
         };
 
-        var settings = await LoadOrConfigureSettings(settingsStorage);
+        var settings = LoadOrConfigureSettings(settingsStorage);
 
         Application.Run(new MainForm(
             settingsStorage,
@@ -47,9 +48,10 @@ static class Program
     }
 
     // Загружает настройки; при первом запуске или пустом BaseUrl открывает окно настроек.
-    private static async Task<AppSettings> LoadOrConfigureSettings(ISettingsStorage settingsStorage)
+    private static AppSettings LoadOrConfigureSettings(ISettingsStorage settingsStorage)
     {
-        var load = await settingsStorage.LoadAsync();
+        // Task.Run гарантирует отсутствие deadlock (SynchronizationContext == null) и сохраняет главный STA-поток.
+        var load = Task.Run(() => settingsStorage.LoadAsync()).GetAwaiter().GetResult();
         var settings = load.IsSuccess && load.Data is not null ? load.Data : new AppSettings();
 
         if (string.IsNullOrWhiteSpace(settings.BaseUrl) && !settings.UseMockService)
@@ -65,7 +67,7 @@ static class Program
             if (string.IsNullOrWhiteSpace(settings.BaseUrl))
             {
                 settings.UseMockService = true;
-                await settingsStorage.SaveAsync(settings);
+                Task.Run(() => settingsStorage.SaveAsync(settings)).GetAwaiter().GetResult();
             }
         }
 
